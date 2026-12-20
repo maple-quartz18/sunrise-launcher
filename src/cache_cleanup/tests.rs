@@ -289,3 +289,51 @@ fn package_cache_leases_refuse_pinning_and_late_clear() {
         owner.unlock().unwrap();
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn version_bundle_native_links_are_recognized_without_following_them() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let outside = Home::new();
+    let precious = outside.file("world");
+    let version = home.0.join("version");
+    let bundle = version.join("Sunrise.app/Contents/MacOS");
+    fs::create_dir_all(&bundle).unwrap();
+    fs::create_dir(version.join("sunrise-native-mods")).unwrap();
+    let link = bundle.join("sunrise-native-mods");
+    symlink("../../../sunrise-native-mods", &link).unwrap();
+    let directory = Dir::open_ambient_dir(&version, cap_std::ambient_authority()).unwrap();
+    assert!(!contains_operational_locks(&directory, Path::new(""), true).unwrap());
+    assert!(matches!(
+        contains_operational_locks(&directory, Path::new(""), false),
+        Err(Error::Unsafe(_))
+    ));
+    fs::remove_file(&link).unwrap();
+    symlink(&outside.0, &link).unwrap();
+    assert!(matches!(
+        contains_operational_locks(&directory, Path::new(""), true),
+        Err(Error::Unsafe(_))
+    ));
+    assert!(precious.exists());
+    fs::remove_file(&link).unwrap();
+    symlink(
+        "../../../sunrise-native-mods",
+        version.join("sunrise-native-mods-link"),
+    )
+    .unwrap();
+    assert!(matches!(
+        contains_operational_locks(&directory, Path::new(""), true),
+        Err(Error::Unsafe(_))
+    ));
+    assert!(precious.exists());
+    fs::remove_file(version.join("sunrise-native-mods-link")).unwrap();
+    symlink("../../../sunrise-native-mods", &link).unwrap();
+    assert!(!contains_operational_locks(&directory, Path::new(""), true).unwrap());
+    // A swap after the scan must still be removed as a link, never traversed.
+    fs::remove_file(&link).unwrap();
+    symlink(&outside.0, &link).unwrap();
+    drop(directory);
+    home.dir().remove_dir_all("version").unwrap();
+    assert_eq!(fs::read(precious).unwrap(), b"old compiler output");
+}

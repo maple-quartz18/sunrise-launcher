@@ -519,7 +519,9 @@ fn delete_unit(
             }
             check()?;
             after_classification();
-            if is_directory && contains_operational_locks(directory)? {
+            if is_directory
+                && contains_operational_locks(directory, Path::new(""), is_version_unit)?
+            {
                 return Err(Error::IncompleteUnit);
             }
             Ok(())
@@ -527,7 +529,11 @@ fn delete_unit(
     )
 }
 
-fn contains_operational_locks(directory: &Dir) -> Result<bool, Error> {
+fn contains_operational_locks(
+    directory: &Dir,
+    relative: &Path,
+    is_version_unit: bool,
+) -> Result<bool, Error> {
     for entry in directory.entries()? {
         let name = PathBuf::from(entry?.file_name());
         if reserved(&name) {
@@ -535,14 +541,37 @@ fn contains_operational_locks(directory: &Dir) -> Result<bool, Error> {
         }
         let meta = directory.symlink_metadata(&name)?;
         if meta.file_type().is_symlink() {
-            if known(directory, &name) {
+            if known(directory, &name)
+                || is_version_unit && bundle_native_link(directory, relative, &name)
+            {
                 continue;
             }
-            return Err(Error::Unsafe(name));
+            return Err(Error::Unsafe(relative.join(name)));
         }
-        if meta.is_dir() && contains_operational_locks(&directory.open_dir_nofollow(&name)?)? {
+        if meta.is_dir()
+            && contains_operational_locks(
+                &directory.open_dir_nofollow(&name)?,
+                &relative.join(&name),
+                is_version_unit,
+            )?
+        {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// The macOS game bundle links these directories back into its own version tree.
+/// Match both the bundle location and the written target without following the link.
+fn bundle_native_link(directory: &Dir, relative: &Path, name: &Path) -> bool {
+    if relative != Path::new("Sunrise.app/Contents/MacOS")
+        || !["native-data", "native-content", "sunrise-native-mods"]
+            .iter()
+            .any(|allowed| name == Path::new(allowed))
+    {
+        return false;
+    }
+    directory
+        .read_link_contents(name)
+        .is_ok_and(|target| target == Path::new("../../..").join(name))
 }
