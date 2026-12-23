@@ -152,3 +152,9 @@ debug = "line-tables-only"
 # builds too: unoptimised, one Blur step took 0.7-1 s and one Glass step 70 ms.
 [profile.dev.package.sunrise-launcher-scenery]
 opt-level = 3
+
+[patch.crates-io]
+# Keep the GPUI macOS and Apple sources local for the Metal 4 renderer port; other platform
+# crates continue to resolve from crates.io.
+gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
+gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
